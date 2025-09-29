@@ -18,5 +18,25 @@
       "id": 10,
       "timestamp": "2025-09-14T04:46:54.335Z"
     }
+  ],
+  [
+    5,
+    {
+      "content": "Distancia entre el sol y la tierra",
+      "sender": "user",
+      "username": "BOMA82774",
+      "id": 5,
+      "timestamp": "2025-09-14T05:48:28.684Z"
+    }
+  ],
+  [
+    6,
+    {
+      "content": "Hola BOMA82774, la distancia entre el Sol y la Tierra no es constante, ya que la órbita terrestre es elíptica.  Sin embargo, podemos hablar de una distancia promedio.  Esa distancia promedio se conoce como una Unidad Astronómica (UA) y es aproximadamente de 149.6 millones de kilómetros.  Espero que esta información te sea útil, BOMA82774.\n",
+      "sender": "ai",
+      "username": "BOMA82774",
+      "id": 6,
+      "timestamp": "2025-09-14T05:48:29.548Z"
+    }
   ]
 ]
