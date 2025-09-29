@@ -3,71 +3,23 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { insertMessageSchema } from "@shared/schema";
 import { z } from "zod";
-import fs from "fs/promises";
-import path from "path";
 
-// API Key management
-interface ApiKeyData {
-  id: string;
-  key: string;
-  label: string;
-  isActive: boolean;
-  lastTested?: string;
-}
-
-const API_KEYS_FILE = path.join(process.cwd(), 'data', 'api-keys.json');
-
-// Load API keys from file or environment
-async function loadApiKeys(): Promise<ApiKeyData[]> {
-  try {
-    const data = await fs.readFile(API_KEYS_FILE, 'utf-8');
-    return JSON.parse(data);
-  } catch (error) {
-    // If file doesn't exist, create from environment variables
-    const envKeys: ApiKeyData[] = [];
-    if (process.env.GEMINI_API_KEY_1) {
-      envKeys.push({
-        id: 'env-1',
-        key: process.env.GEMINI_API_KEY_1,
-        label: 'Environment Key 1',
-        isActive: true
-      });
-    }
-    if (process.env.GEMINI_API_KEY_2) {
-      envKeys.push({
-        id: 'env-2',
-        key: process.env.GEMINI_API_KEY_2,
-        label: 'Environment Key 2',
-        isActive: true
-      });
-    }
-    await saveApiKeys(envKeys);
-    return envKeys;
-  }
-}
-
-async function saveApiKeys(keys: ApiKeyData[]): Promise<void> {
-  await fs.mkdir(path.dirname(API_KEYS_FILE), { recursive: true });
-  await fs.writeFile(API_KEYS_FILE, JSON.stringify(keys, null, 2));
-}
-
-// Get active API keys for load balancing
-async function getActiveApiKeys(): Promise<string[]> {
-  const keys = await loadApiKeys();
-  return keys.filter(k => k.isActive).map(k => k.key);
-}
+// API Key load balancing setup
+const GEMINI_API_KEYS = [
+  process.env.GEMINI_API_KEY_1!,
+  process.env.GEMINI_API_KEY_2!
+].filter(Boolean); // Remove any undefined keys
 
 let currentKeyIndex = 0;
 
 // Get next API key using round-robin load balancing
-async function getNextApiKey(): Promise<string> {
-  const activeKeys = await getActiveApiKeys();
-  if (activeKeys.length === 0) {
-    throw new Error('No active Gemini API keys configured');
+function getNextApiKey(): string {
+  if (GEMINI_API_KEYS.length === 0) {
+    throw new Error('No Gemini API keys configured');
   }
   
-  const key = activeKeys[currentKeyIndex];
-  currentKeyIndex = (currentKeyIndex + 1) % activeKeys.length;
+  const key = GEMINI_API_KEYS[currentKeyIndex];
+  currentKeyIndex = (currentKeyIndex + 1) % GEMINI_API_KEYS.length;
   return key;
 }
 
@@ -202,7 +154,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           }
         }
 
-        const apiKey = await getNextApiKey();
+        const apiKey = getNextApiKey();
         const geminiResponse = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-latest:generateContent?key=${apiKey}`,
           {
@@ -266,7 +218,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const { prompt, aiId, username } = req.body;
 
-      const apiKey = await getNextApiKey();
+      const apiKey = getNextApiKey();
       const geminiResponse = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-latest:generateContent?key=${apiKey}`,
         {
@@ -295,103 +247,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Battle message error:", error);
       res.status(500).json({ message: "Error en la batalla de IAs" });
-    }
-  });
-
-  // Admin endpoints
-  app.get("/api/admin/api-keys", async (req, res) => {
-    try {
-      const keys = await loadApiKeys();
-      // Don't send the actual keys to the frontend for security
-      const safeKeys = keys.map(k => ({
-        ...k,
-        key: k.key // We'll mask this in the frontend
-      }));
-      res.json(safeKeys);
-    } catch (error) {
-      console.error("Error loading API keys:", error);
-      res.status(500).json({ message: "Failed to load API keys" });
-    }
-  });
-
-  app.post("/api/admin/api-keys", async (req, res) => {
-    try {
-      const { label, key } = req.body;
-      
-      if (!label || !key) {
-        return res.status(400).json({ message: "Label and key are required" });
-      }
-
-      const keys = await loadApiKeys();
-      const newKey: ApiKeyData = {
-        id: Date.now().toString(),
-        key: key.trim(),
-        label: label.trim(),
-        isActive: true
-      };
-
-      keys.push(newKey);
-      await saveApiKeys(keys);
-
-      res.json({ message: "API key added successfully" });
-    } catch (error) {
-      console.error("Error adding API key:", error);
-      res.status(500).json({ message: "Failed to add API key" });
-    }
-  });
-
-  app.delete("/api/admin/api-keys/:id", async (req, res) => {
-    try {
-      const { id } = req.params;
-      const keys = await loadApiKeys();
-      const filteredKeys = keys.filter(k => k.id !== id);
-      
-      if (filteredKeys.length === keys.length) {
-        return res.status(404).json({ message: "API key not found" });
-      }
-
-      await saveApiKeys(filteredKeys);
-      res.json({ message: "API key removed successfully" });
-    } catch (error) {
-      console.error("Error removing API key:", error);
-      res.status(500).json({ message: "Failed to remove API key" });
-    }
-  });
-
-  app.post("/api/admin/test-api-key", async (req, res) => {
-    try {
-      const { key } = req.body;
-      
-      if (!key) {
-        return res.status(400).json({ message: "API key is required" });
-      }
-
-      // Test the API key with a simple request
-      const testResponse = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-latest:generateContent?key=${key}`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            contents: [{
-              parts: [{
-                text: "Test message"
-              }]
-            }]
-          })
-        }
-      );
-
-      if (testResponse.ok) {
-        res.json({ success: true, message: "API key is working" });
-      } else {
-        res.json({ success: false, error: `API responded with status ${testResponse.status}` });
-      }
-    } catch (error) {
-      console.error("Error testing API key:", error);
-      res.json({ success: false, error: "Failed to test API key" });
     }
   });
 
